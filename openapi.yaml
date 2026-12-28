@@ -1,0 +1,585 @@
+openapi: 3.0.3
+info:
+  title: Sangh API
+  version: 0.1.0
+  description: |
+    JSON REST API used by the Sangh Flutter app. Contract-first: change this file,
+    tag a release, then regenerate the backend server types and the app client.
+
+    Conventions:
+    - Field names are snake_case; timestamps are RFC 3339 UTC; ids are UUID strings.
+    - Cursor pagination: `?cursor=<opaque>&limit=20` (max 50); responses carry
+      `items` and `next_cursor` (null at the end).
+    - `POST` endpoints that create something take an `Idempotency-Key` header; a
+      repeat within 24 hours returns the first result.
+    - Every error uses the `Error` shape with a stable `code`.
+    - Clients must ignore unknown fields; breaking changes go to `/v2`.
+servers:
+  - url: https://api.{domain}/v1
+    description: Production
+    variables:
+      domain:
+        default: example.com
+        description: Production domain, not chosen yet
+  - url: http://localhost:8080/v1
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: system
+    description: Health and operational endpoints
+  - name: auth
+    description: Sign-in, sessions and onboarding
+  - name: me
+    description: The signed-in user's own account
+
+paths:
+  /healthz:
+    get:
+      tags: [system]
+      operationId: getHealth
+      summary: Liveness check that never touches the database (NFR-08)
+      security: []
+      responses:
+        "200":
+          description: The API is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+
+  /auth/google:
+    post:
+      tags: [auth]
+      operationId: signInWithGoogle
+      summary: Sign in or sign up with a Google ID token (AUTH-01)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_token]
+              properties:
+                id_token:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/apple:
+    post:
+      tags: [auth]
+      operationId: signInWithApple
+      summary: Sign in or sign up with Apple (AUTH-09)
+      description: Apple sends `full_name` only on the first sign-in, so the app must pass it on then.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity_token, authorization_code]
+              properties:
+                identity_token:
+                  type: string
+                authorization_code:
+                  type: string
+                full_name:
+                  type: string
+                  maxLength: 60
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/email/start:
+    post:
+      tags: [auth]
+      operationId: startEmailSignIn
+      summary: Email a 6-digit login code (AUTH-02)
+      description: |
+        Returns 204 whether or not an account exists. A new code can be requested
+        30 seconds after the last one; there are also limits per email and per IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        "204":
+          description: A code was emailed if the address can receive one
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/email/verify:
+    post:
+      tags: [auth]
+      operationId: verifyEmailSignIn
+      summary: Exchange an email login code for a session (AUTH-02)
+      description: |
+        `400 invalid_code` covers a wrong, used or expired code, and one cancelled
+        after 5 wrong tries.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                code:
+                  type: string
+                  pattern: "^[0-9]{6}$"
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      operationId: refreshSession
+      summary: Rotate the refresh token (AUTH-06)
+      description: Reusing an old refresh token ends the session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPair"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the current session (AUTH-06)
+      responses:
+        "204":
+          description: Session ended
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+  /onboarding/age:
+    post:
+      tags: [auth]
+      operationId: confirmAge
+      summary: Confirm the user is 18 or older (AUTH-03)
+      description: No date of birth is collected; only the confirmation time is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [age_confirmed]
+              properties:
+                age_confirmed:
+                  type: boolean
+      responses:
+        "200":
+          description: Confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /handles/{handle}/available:
+    get:
+      tags: [auth]
+      operationId: checkHandleAvailable
+      summary: Live handle availability check (AUTH-04)
+      parameters:
+        - name: handle
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Availability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, valid]
+                properties:
+                  available:
+                    type: boolean
+                  valid:
+                    type: boolean
+                    description: False when the handle breaks the format rules
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: The signed-in user's own profile (PROF-01)
+      responses:
+        "200":
+          description: Own profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Update profile basics and handle (AUTH-04, AUTH-05, PROF-06)
+      description: |
+        Onboarding finishes once age is confirmed and both handle and name are set.
+        After onboarding, the handle can change at most once every 30 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateMeRequest"
+      responses:
+        "200":
+          description: Updated profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      tags: [me]
+      operationId: deleteMe
+      summary: Delete the account (soft delete) (AUTH-08, AUTH-10)
+      description: |
+        The account is hidden at once, its sessions end and Apple tokens are
+        revoked. Nothing is erased; signing in again brings the account back
+        without its groups. While the user holds a top role, this returns
+        `422 handover_required` unless `without_handover` is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm:
+                  type: string
+                  enum: [DELETE]
+                without_handover:
+                  type: boolean
+                  default: false
+      responses:
+        "202":
+          description: Account deleted
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+  /me/devices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Device id created by the app on first launch
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [me]
+      operationId: registerDevice
+      summary: Register or refresh a push token (NOTIF-01)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fcm_token, platform]
+              properties:
+                fcm_token:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                platform:
+                  type: string
+                  enum: [android, ios]
+      responses:
+        "204":
+          description: Registered
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+    delete:
+      tags: [me]
+      operationId: deleteDevice
+      summary: Forget a device on sign-out (NOTIF-01)
+      responses:
+        "204":
+          description: Removed (also when it did not exist)
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    SignedIn:
+      description: Signed in
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SignInResponse"
+    BadRequest:
+      description: "invalid_input, invalid_code, handle_taken, ..."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthenticated:
+      description: "unauthenticated, token_expired"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: "forbidden, onboarding_required, account_suspended, ..."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: "handle_taken, ..."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: "age_not_confirmed, handover_required, handle_change_too_soon, ..."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: rate_limited
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code, such as `seat_taken`
+              example: invalid_input
+            message:
+              type: string
+              description: Human-readable explanation; may change between versions
+            details:
+              type: object
+              additionalProperties: true
+
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          type: string
+          example: ok
+        version:
+          type: string
+          description: Backend build version
+
+    TokenPair:
+      type: object
+      required: [access_token, refresh_token, access_token_expires_at]
+      properties:
+        access_token:
+          type: string
+          description: Bearer token, valid for 15 minutes
+        refresh_token:
+          type: string
+          description: Valid for 30 days; replaced on every use
+        access_token_expires_at:
+          type: string
+          format: date-time
+
+    SignInResponse:
+      allOf:
+        - $ref: "#/components/schemas/TokenPair"
+        - type: object
+          required: [user, onboarding_required, restored]
+          properties:
+            user:
+              $ref: "#/components/schemas/Me"
+            onboarding_required:
+              type: boolean
+              description: True until age, handle and name are all set
+            restored:
+              type: boolean
+              description: True when this sign-in brought back a deleted account ("Welcome back")
+
+    MeResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          $ref: "#/components/schemas/Me"
+
+    Me:
+      type: object
+      description: The signed-in user's own profile, including private settings
+      required: [id, status, age_confirmed, onboarded, sign_in_methods, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        handle:
+          type: string
+          nullable: true
+          description: Null until chosen during onboarding
+        name:
+          type: string
+          nullable: true
+        bio:
+          type: string
+          nullable: true
+        photo_url:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+          description: A verified email from one of the sign-in methods
+        status:
+          type: string
+          enum: [active, suspended, deleted]
+        age_confirmed:
+          type: boolean
+        onboarded:
+          type: boolean
+        handle_changeable_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the handle may next change; null if it may change now
+        sign_in_methods:
+          type: array
+          items:
+            type: string
+            enum: [google, apple, email]
+        created_at:
+          type: string
+          format: date-time
+
+    UpdateMeRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        bio:
+          type: string
+          maxLength: 150
+          nullable: true
+          description: Empty string or null clears it
+        handle:
+          type: string
+          description: 3–20 characters of a-z, 0-9, underscore and dot; case is ignored
+        photo_media_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: A ready photo uploaded through /media/uploads; null removes the photo
