@@ -519,7 +519,8 @@ components:
     Me:
       type: object
       description: The signed-in user's own profile, including private settings
-      required: [id, status, age_confirmed, onboarded, sign_in_methods, created_at]
+      required: [id, handle, name, bio, photo_url, email, status, age_confirmed, onboarded,
+                 handle_changeable_at, sign_in_methods, created_at]
       properties:
         id:
           type: string
