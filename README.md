@@ -2,8 +2,8 @@
 
 The OpenAPI contract for the Sangh API (`/v1`). It is the single source of truth shared by:
 
-- [`monolith-backend`](https://github.com/sangh-app/monolith-backend): generates Go server interfaces and types with oapi-codegen
-- [`mobile-app`](https://github.com/sangh-app/mobile-app): generates the Dart client with openapi-generator
+- [`monolith-backend`](https://github.com/sangh-social/monolith-backend): generates Go server interfaces and types with oapi-codegen
+- [`mobile-app`](https://github.com/sangh-social/mobile-app): generates the Dart client with openapi-generator
 - the later microservices backend, which implements the same contract
 
 ## Working on the spec
