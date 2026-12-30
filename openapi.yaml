@@ -1,27 +1,50 @@
 openapi: 3.0.3
 info:
   title: Sangh API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     JSON REST API used by the Sangh Flutter app. Contract-first: change this file,
     tag a release, then regenerate the backend server types and the app client.
 
-    Conventions:
-    - Field names are snake_case; timestamps are RFC 3339 UTC; ids are UUID strings.
+    **Format**
+    - Field names are snake_case; ids are UUID strings; timestamps are UTC with
+      milliseconds, such as `2026-12-03T10:00:00.123Z`.
+    - Empty response fields are always present, as `null`.
+    - In a `PATCH`, a field left out stays unchanged, and `null` is rejected because
+      the generated Dart client cannot send it. An empty string clears a text; anything
+      else that can be removed has its own `DELETE`.
     - Cursor pagination: `?cursor=<opaque>&limit=20` (max 50); responses carry
       `items` and `next_cursor` (null at the end).
     - `POST` endpoints that create something take an `Idempotency-Key` header; a
       repeat within 24 hours returns the first result.
+
+    **Headers**
+    - The app sends `X-App-Version` (such as `1.4.0`) and `X-Platform` (`android`
+      or `ios`) on every request. They identify the app build and are not API
+      versioning. They are not listed on each operation, because the app adds them
+      in one place.
+    - Every response carries `X-Request-Id` and `Cache-Control: no-store`.
+
+    **Errors**
     - Every error uses the `Error` shape with a stable `code`.
-    - Clients must ignore unknown fields; breaking changes go to `/v2`.
+    - A version below the minimum for its platform gets `426 app_update_required`
+      from every endpoint except `/healthz` and `/app-config`.
+
+    **Compatibility**
+    - There is one API, with no version in the path. It stays compatible with every
+      app version at or above the minimum.
+    - Requests with unknown fields are rejected. Clients must ignore unknown response
+      fields and read an unknown enum value as "unknown".
+    - A field or endpoint is removed only after the minimum app version no longer
+      uses it.
 servers:
-  - url: https://api.{domain}/v1
+  - url: https://api.{domain}
     description: Production
     variables:
       domain:
         default: example.com
         description: Production domain, not chosen yet
-  - url: http://localhost:8080/v1
+  - url: http://localhost:8080
     description: Local development
 
 security:
@@ -49,6 +72,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+              example: {status: ok, version: 0.1.0}
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /app-config:
+    get:
+      tags: [system]
+      operationId: getAppConfig
+      summary: Minimum and latest app versions
+      description: |
+        Called when the app starts. Never returns 426, so an app that is too old can
+        still learn that it must update.
+      security: []
+      responses:
+        "200":
+          description: App versions for each platform
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppConfig"
+              example:
+                android: {min_version: 1.2.0, latest_version: 1.4.0}
+                ios: {min_version: 1.2.0, latest_version: 1.4.1}
+        "500":
+          $ref: "#/components/responses/Internal"
 
   /auth/google:
     post:
@@ -61,11 +109,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [id_token]
-              properties:
-                id_token:
-                  type: string
+              $ref: "#/components/schemas/GoogleSignInRequest"
       responses:
         "200":
           $ref: "#/components/responses/SignedIn"
@@ -75,8 +119,14 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /auth/apple:
     post:
@@ -90,16 +140,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [identity_token, authorization_code]
-              properties:
-                identity_token:
-                  type: string
-                authorization_code:
-                  type: string
-                full_name:
-                  type: string
-                  maxLength: 60
+              $ref: "#/components/schemas/AppleSignInRequest"
       responses:
         "200":
           $ref: "#/components/responses/SignedIn"
@@ -109,8 +150,14 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /auth/email/start:
     post:
@@ -126,20 +173,20 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [email]
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 254
+              $ref: "#/components/schemas/EmailStartRequest"
       responses:
         "204":
           description: A code was emailed if the address can receive one
         "400":
           $ref: "#/components/responses/BadRequest"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /auth/email/verify:
     post:
@@ -155,16 +202,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [email, code]
-              properties:
-                email:
-                  type: string
-                  format: email
-                  maxLength: 254
-                code:
-                  type: string
-                  pattern: "^[0-9]{6}$"
+              $ref: "#/components/schemas/EmailVerifyRequest"
       responses:
         "200":
           $ref: "#/components/responses/SignedIn"
@@ -172,26 +210,31 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /auth/refresh:
     post:
       tags: [auth]
       operationId: refreshSession
       summary: Rotate the refresh token (AUTH-06)
-      description: Reusing an old refresh token ends the session.
+      description: |
+        Every use replaces the refresh token. Reusing the previous one within 60
+        seconds returns a fresh pair, because the reply may have been lost on a weak
+        network. Any later reuse ends the session.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [refresh_token]
-              properties:
-                refresh_token:
-                  type: string
+              $ref: "#/components/schemas/RefreshRequest"
       responses:
         "200":
           description: New tokens
@@ -199,21 +242,42 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TokenPair"
+              example:
+                access_token: "<JWT>"
+                refresh_token: "<session id>.<secret>"
+                access_token_expires_at: "2026-12-03T10:15:00.123Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /auth/logout:
     post:
       tags: [auth]
       operationId: logout
       summary: End the current session (AUTH-06)
+      description: Also removes this phone's push registration.
       responses:
         "204":
           description: Session ended
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /onboarding/age:
     post:
@@ -226,11 +290,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [age_confirmed]
-              properties:
-                age_confirmed:
-                  type: boolean
+              $ref: "#/components/schemas/ConfirmAgeRequest"
       responses:
         "200":
           description: Confirmed
@@ -238,10 +298,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeResponse"
+              example:
+                user:
+                  id: 0192f3a1-7c4e-7b21-9d53-2f6a8c1e4b70
+                  handle: priya.k
+                  name: Priya
+                  bio: null
+                  photo_url: null
+                  email: priya@example.com
+                  status: active
+                  age_confirmed: true
+                  onboarded: true
+                  handle_changeable_at: "2027-01-02T10:00:00.123Z"
+                  sign_in_methods: [email]
+                  created_at: "2026-12-03T10:00:00.123Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /handles/{handle}/available:
     get:
@@ -260,18 +344,18 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                required: [available, valid]
-                properties:
-                  available:
-                    type: boolean
-                  valid:
-                    type: boolean
-                    description: False when the handle breaks the format rules
+                $ref: "#/components/schemas/HandleAvailability"
+              example: {available: true, valid: true}
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /me:
     get:
@@ -285,8 +369,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeResponse"
+              example:
+                user:
+                  id: 0192f3a1-7c4e-7b21-9d53-2f6a8c1e4b70
+                  handle: priya.k
+                  name: Priya
+                  bio: null
+                  photo_url: null
+                  email: priya@example.com
+                  status: active
+                  age_confirmed: true
+                  onboarded: true
+                  handle_changeable_at: "2027-01-02T10:00:00.123Z"
+                  sign_in_methods: [email]
+                  created_at: "2026-12-03T10:00:00.123Z"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     patch:
       tags: [me]
       operationId: updateMe
@@ -307,6 +411,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MeResponse"
+              example:
+                user:
+                  id: 0192f3a1-7c4e-7b21-9d53-2f6a8c1e4b70
+                  handle: priya.k
+                  name: Priya
+                  bio: null
+                  photo_url: null
+                  email: priya@example.com
+                  status: active
+                  age_confirmed: true
+                  onboarded: true
+                  handle_changeable_at: "2027-01-02T10:00:00.123Z"
+                  sign_in_methods: [email]
+                  created_at: "2026-12-03T10:00:00.123Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -315,7 +433,38 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /me/photo:
     delete:
+      tags: [me]
+      operationId: deleteMyPhoto
+      summary: Remove the profile photo (PROF-06)
+      responses:
+        "204":
+          description: Removed (also when there was no photo)
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /me/deletion:
+    post:
       tags: [me]
       operationId: deleteMe
       summary: Delete the account (soft delete) (AUTH-08, AUTH-10)
@@ -329,15 +478,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [confirm]
-              properties:
-                confirm:
-                  type: string
-                  enum: [DELETE]
-                without_handover:
-                  type: boolean
-                  default: false
+              $ref: "#/components/schemas/DeleteMeRequest"
       responses:
         "202":
           description: Account deleted
@@ -345,8 +486,18 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /me/devices/{id}:
     parameters:
@@ -366,16 +517,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [fcm_token, platform]
-              properties:
-                fcm_token:
-                  type: string
-                  minLength: 1
-                  maxLength: 4096
-                platform:
-                  type: string
-                  enum: [android, ios]
+              $ref: "#/components/schemas/RegisterDeviceRequest"
       responses:
         "204":
           description: Registered
@@ -383,6 +525,16 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     delete:
       tags: [me]
       operationId: deleteDevice
@@ -390,8 +542,20 @@ paths:
       responses:
         "204":
           description: Removed (also when it did not exist)
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
 components:
   securitySchemes:
@@ -407,36 +571,99 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/SignInResponse"
+          example:
+            access_token: "<JWT>"
+            refresh_token: "<session id>.<secret>"
+            access_token_expires_at: "2026-12-03T10:15:00.123Z"
+            user:
+              id: 0192f3a1-7c4e-7b21-9d53-2f6a8c1e4b70
+              handle: priya.k
+              name: Priya
+              bio: null
+              photo_url: null
+              email: priya@example.com
+              status: active
+              age_confirmed: true
+              onboarded: true
+              handle_changeable_at: "2027-01-02T10:00:00.123Z"
+              sign_in_methods: [email]
+              created_at: "2026-12-03T10:00:00.123Z"
+            onboarding_required: false
+            restored: false
     BadRequest:
-      description: "invalid_input, invalid_code, handle_taken, ..."
+      description: "invalid_input, invalid_code, invalid_photo, ..."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_input
+              message: Some fields are not valid.
+              details:
+                fields:
+                  - {field: name, reason: must be at most 60 characters}
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
     Unauthenticated:
-      description: "unauthenticated, token_expired"
+      description: "unauthenticated (sign in again), token_expired (refresh silently)"
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: token_expired
+              message: The access token has expired.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
     Forbidden:
-      description: "forbidden, onboarding_required, account_suspended, ..."
+      description: "onboarding_required, account_suspended, ..."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: onboarding_required
+              message: Finish setting up your account first.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
     Conflict:
       description: "handle_taken, ..."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: handle_taken
+              message: That handle is taken.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
     Unprocessable:
       description: "age_not_confirmed, handover_required, handle_change_too_soon, ..."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: handle_change_too_soon
+              message: You can change your handle once every 30 days.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
+    UpdateRequired:
+      description: app_update_required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: app_update_required
+              message: Update the app to continue.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
     RateLimited:
       description: rate_limited
       headers:
@@ -448,6 +675,41 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: rate_limited
+              message: Too many attempts. Please try again later.
+              details: {limit: 5, window: 1h}
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
+    Internal:
+      description: internal
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: internal
+              message: Something went wrong. Please try again.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
+    Unavailable:
+      description: "service_unavailable, or provider_unavailable when Google or Apple cannot be reached"
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: service_unavailable
+              message: The service is unavailable. Please try again shortly.
+              details: null
+              request_id: 0192f3a2-05d8-7c66-8a1f-6e0b3d9c2f14
 
   schemas:
     Error:
@@ -455,19 +717,52 @@ components:
       required: [error]
       properties:
         error:
+          $ref: "#/components/schemas/ErrorBody"
+
+    ErrorBody:
+      type: object
+      required: [code, message, details, request_id]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable code, such as `seat_taken`
+        message:
+          type: string
+          description: English explanation for logs; may change. The app shows its own text for each `code`
+        details:
           type: object
-          required: [code, message]
-          properties:
-            code:
-              type: string
-              description: Stable machine-readable code, such as `seat_taken`
-              example: invalid_input
-            message:
-              type: string
-              description: Human-readable explanation; may change between versions
-            details:
-              type: object
-              additionalProperties: true
+          nullable: true
+          additionalProperties: true
+          description: |
+            Extra facts that depend on `code`; null when there are none. For
+            `invalid_input` about fields it is `{"fields": [{"field": "name", "reason": "..."}]}`,
+            listing every invalid field.
+        request_id:
+          type: string
+          format: uuid
+          description: The same id as the `X-Request-Id` header; finds the request in the logs
+
+    AppConfig:
+      type: object
+      required: [android, ios]
+      properties:
+        android:
+          $ref: "#/components/schemas/AppVersions"
+        ios:
+          $ref: "#/components/schemas/AppVersions"
+
+    AppVersions:
+      type: object
+      required: [min_version, latest_version]
+      properties:
+        min_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          description: Below this, the app blocks until the user updates
+        latest_version:
+          type: string
+          pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+          description: Below this, the app offers an update the user can dismiss
 
     Health:
       type: object
@@ -495,19 +790,27 @@ components:
           format: date-time
 
     SignInResponse:
-      allOf:
-        - $ref: "#/components/schemas/TokenPair"
-        - type: object
-          required: [user, onboarding_required, restored]
-          properties:
-            user:
-              $ref: "#/components/schemas/Me"
-            onboarding_required:
-              type: boolean
-              description: True until age, handle and name are all set
-            restored:
-              type: boolean
-              description: True when this sign-in brought back a deleted account ("Welcome back")
+      type: object
+      description: The fields of TokenPair, repeated because allOf generates poor Dart code, plus the user
+      required: [access_token, refresh_token, access_token_expires_at, user, onboarding_required, restored]
+      properties:
+        access_token:
+          type: string
+          description: Bearer token, valid for 15 minutes
+        refresh_token:
+          type: string
+          description: Valid for 30 days; replaced on every use
+        access_token_expires_at:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/Me"
+        onboarding_required:
+          type: boolean
+          description: True until age, handle and name are all set
+        restored:
+          type: boolean
+          description: True when this sign-in brought back a deleted account ("Welcome back")
 
     MeResponse:
       type: object
@@ -565,6 +868,7 @@ components:
 
     UpdateMeRequest:
       type: object
+      additionalProperties: false
       minProperties: 1
       properties:
         name:
@@ -574,13 +878,122 @@ components:
         bio:
           type: string
           maxLength: 150
-          nullable: true
-          description: Empty string or null clears it
+          description: An empty string clears it
         handle:
           type: string
           description: 3–20 characters of a-z, 0-9, underscore and dot; case is ignored
         photo_media_id:
           type: string
           format: uuid
-          nullable: true
-          description: A ready photo uploaded through /media/uploads; null removes the photo
+          description: A ready photo uploaded through /media/uploads. To remove the photo, use DELETE /me/photo
+
+    GoogleSignInRequest:
+      type: object
+      required: [id_token, nonce]
+      additionalProperties: false
+      properties:
+        id_token:
+          type: string
+        nonce:
+          type: string
+          minLength: 32
+          maxLength: 128
+          description: |
+            The random value the app created for this sign-in, unhashed. The app gives
+            the provider its SHA-256 hash (lowercase hex), and the server compares that
+            hash with the one in the token, so a stolen token cannot be replayed.
+
+    AppleSignInRequest:
+      type: object
+      required: [identity_token, authorization_code, nonce]
+      additionalProperties: false
+      properties:
+        identity_token:
+          type: string
+        authorization_code:
+          type: string
+        nonce:
+          type: string
+          minLength: 32
+          maxLength: 128
+          description: |
+            The random value the app created for this sign-in, unhashed. The app gives
+            the provider its SHA-256 hash (lowercase hex), and the server compares that
+            hash with the one in the token, so a stolen token cannot be replayed.
+        full_name:
+          type: string
+          maxLength: 60
+
+    EmailStartRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+
+    EmailVerifyRequest:
+      type: object
+      required: [email, code]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    RefreshRequest:
+      type: object
+      required: [refresh_token]
+      additionalProperties: false
+      properties:
+        refresh_token:
+          type: string
+
+    ConfirmAgeRequest:
+      type: object
+      required: [age_confirmed]
+      additionalProperties: false
+      properties:
+        age_confirmed:
+          type: boolean
+
+    DeleteMeRequest:
+      type: object
+      required: [confirm]
+      additionalProperties: false
+      properties:
+        confirm:
+          type: string
+          enum: [DELETE]
+        without_handover:
+          type: boolean
+          default: false
+
+    RegisterDeviceRequest:
+      type: object
+      required: [fcm_token, platform]
+      additionalProperties: false
+      properties:
+        fcm_token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        platform:
+          type: string
+          enum: [android, ios]
+
+    HandleAvailability:
+      type: object
+      required: [available, valid]
+      properties:
+        available:
+          type: boolean
+        valid:
+          type: boolean
+          description: False when the handle breaks the format rules
