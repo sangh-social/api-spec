@@ -1,4 +1,38 @@
 extends:
   - recommended
+
 rules:
   no-server-example.com: off
+  no-invalid-media-type-examples: error
+  operation-operationId: error
+
+  # openapi-generator's Dart output is weak at polymorphism.
+  rule/flat-schemas:
+    subject:
+      type: Schema
+    assertions:
+      disallowed: [allOf, oneOf, anyOf]
+    message: Write a flat schema, repeating fields if needed.
+
+  # Inline schemas get machine-made names in the generated code.
+  rule/named-schemas:
+    subject:
+      type: MediaType
+      property: schema
+    assertions:
+      ref: true
+    message: Give the schema a name under components/schemas.
+
+  # The examples are also what the mock server answers with.
+  rule/response-examples:
+    subject:
+      type: MediaType
+      property: example
+    where:
+      - subject:
+          type: Response
+        assertions:
+          required: [description]
+    assertions:
+      defined: true
+    message: Every response with a body needs an example.
