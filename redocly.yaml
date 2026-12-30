@@ -23,6 +23,33 @@ rules:
       ref: true
     message: Give the schema a name under components/schemas.
 
+  # Unknown fields are rejected, so a typo is an error instead of being ignored.
+  # Redocly checks only the outer schema of a request, not objects nested inside it.
+  rule/strict-requests:
+    subject:
+      type: Schema
+    where:
+      - subject:
+          type: RequestBody
+        assertions:
+          required: [content]
+    assertions:
+      mutuallyRequired: [properties, additionalProperties]
+    message: Request schemas set additionalProperties to false.
+
+  rule/strict-requests-value:
+    subject:
+      type: Schema
+      property: additionalProperties
+    where:
+      - subject:
+          type: RequestBody
+        assertions:
+          required: [content]
+    assertions:
+      const: false
+    message: Set additionalProperties to false on request schemas.
+
   # The examples are also what the mock server answers with.
   rule/response-examples:
     subject:

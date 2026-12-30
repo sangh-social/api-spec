@@ -45,12 +45,16 @@ setup: ## Install the git hooks (run once after cloning; needs Go)
 lint: ## Check the spec against the style rules
 	$(REDOCLY) lint $(SPEC)
 
+# Warnings fail too: a stricter pattern or a removed request field breaks old apps.
+# oasdiff-severity.txt changes the checks that differ from our rules: apps read an
+# unknown enum value as "unknown", but may rely on an optional response field.
 breaking: | $(CACHE) ## Check for changes that would break apps on the last release
 	@test -n "$(RELEASED)" || { echo "No release tag found: run git fetch --tags"; exit 1; }
 	@echo "Comparing with $(RELEASED)"
 	@git show $(RELEASED):openapi.yaml > $(CACHE)/released.yaml
 	$(DOCKER_RUN) tufin/oasdiff:$(OASDIFF_VERSION) breaking .cache/released.yaml $(SPEC) \
-	  --flatten-allof --fail-on ERR --err-ignore oasdiff-exceptions.txt
+	  --flatten-allof --fail-on WARN --severity-levels oasdiff-severity.txt \
+	  --err-ignore oasdiff-exceptions.txt --warn-ignore oasdiff-exceptions.txt
 
 # Warnings are allowed, because the generator leaves unused imports behind.
 dart-check: | $(CACHE) ## Generate the Dart client and compile it

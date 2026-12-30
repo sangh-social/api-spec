@@ -10,7 +10,9 @@ info:
     - Field names are snake_case; ids are UUID strings; timestamps are UTC with
       milliseconds, such as `2026-12-03T10:00:00.123Z`.
     - Empty response fields are always present, as `null`.
-    - In a `PATCH`, a field left out stays unchanged and `null` clears it.
+    - In a `PATCH`, a field left out stays unchanged, and `null` is rejected because
+      the generated Dart client cannot send it. An empty string clears a text; anything
+      else that can be removed has its own `DELETE`.
     - Cursor pagination: `?cursor=<opaque>&limit=20` (max 50); responses carry
       `items` and `next_cursor` (null at the end).
     - `POST` endpoints that create something take an `Idempotency-Key` header; a
@@ -440,6 +442,27 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /me/photo:
+    delete:
+      tags: [me]
+      operationId: deleteMyPhoto
+      summary: Remove the profile photo (PROF-06)
+      responses:
+        "204":
+          description: Removed (also when there was no photo)
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpdateRequired"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
   /me/deletion:
     post:
       tags: [me]
@@ -855,16 +878,14 @@ components:
         bio:
           type: string
           maxLength: 150
-          nullable: true
-          description: Empty string or null clears it
+          description: An empty string clears it
         handle:
           type: string
           description: 3–20 characters of a-z, 0-9, underscore and dot; case is ignored
         photo_media_id:
           type: string
           format: uuid
-          nullable: true
-          description: A ready photo uploaded through /media/uploads; null removes the photo
+          description: A ready photo uploaded through /media/uploads. To remove the photo, use DELETE /me/photo
 
     GoogleSignInRequest:
       type: object

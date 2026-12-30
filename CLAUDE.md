@@ -9,8 +9,8 @@ The OpenAPI 3.0 contract for the Sangh API. `openapi.yaml` is the only source fi
 - Every release bumps `info.version` and is tagged `v<version>` on `main`; CI fails if they differ.
 - Keep oapi-codegen (Go, Fiber strict server) and openapi-generator (Dart) able to read the file: OpenAPI 3.0.3, no 3.1-only features, every operation has an `operationId`.
 - Flat, named schemas: no `allOf`, `oneOf` or `anyOf`, and no inline request or response bodies. Every response with a body has an example.
-- Request schemas set `additionalProperties: false`; response schemas never do, because they must be able to gain fields.
+- Request schemas set `additionalProperties: false` and never use `nullable`, because the Dart client cannot send null; response schemas never do, because they must be able to gain fields.
 - Every endpoint can return 426 except `/healthz` and `/app-config`.
-- `make breaking` compares with the latest release tag. A planned breaking change goes in `oasdiff-exceptions.txt` with its reason. `.redocly.lint-ignore.yaml` lists the deliberate lint exceptions.
+- `make breaking` compares with the latest release tag. A planned breaking change goes in `oasdiff-exceptions.txt` with its reason. `oasdiff-severity.txt` holds the checks whose severity differs from the default. `.redocly.lint-ignore.yaml` lists the deliberate lint exceptions.
 - Name a group change waiting on a vote or notice a "proposal", never a "decision".
 - Every error response uses `#/components/schemas/Error`.

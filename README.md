@@ -29,7 +29,7 @@ make mock      # mock API on http://localhost:4010, for endpoints that are not b
 There is one API, with no version in the path. It must keep working for every app version at or above the minimum, so a removal takes several releases: add the new field or endpoint, ship the app that uses it, raise the minimum app version, then remove the old one.
 
 - **Fine:** new endpoints, new optional request fields, new response fields, new enum values.
-- **Breaking:** removing or renaming a response field, or making a request field required.
+- **Breaking:** removing or renaming a field, making a request field required, or making its rules stricter.
 
 `make breaking` compares the spec with the latest release tag. For a planned breaking change, add the line it prints to `oasdiff-exceptions.txt` with the reason, so it is reviewed in the pull request. It does not notice changes to `servers`.
 

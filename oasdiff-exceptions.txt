@@ -21,6 +21,11 @@ PATCH /me narrowed 'additionalProperties' of the request body from `true` to `fa
 PUT /me/devices/{id} narrowed 'additionalProperties' of the request body from `true` to `false`
 POST /onboarding/age narrowed 'additionalProperties' of the request body from `true` to `false`
 
+# The generated Dart client cannot send null: an empty string clears the bio, and
+# DELETE /me/photo removes the photo.
+PATCH /me the request property `bio` became not nullable
+PATCH /me the request property `photo_media_id` became not nullable
+
 # error.details is always present, and null when empty.
 POST /auth/apple the response property `error/details` became nullable for the status `400`
 POST /auth/apple the response property `error/details` became nullable for the status `401`
