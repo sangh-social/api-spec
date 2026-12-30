@@ -1,7 +1,8 @@
-# This file instructs Redocly's linter to ignore the rules contained for specific parts of your API.
-# See https://redocly.com/docs/cli/ for more information.
+# Deliberate exceptions to the lint rules.
 openapi.yaml:
   info-license:
     - '#/info'
+  # Neither takes any input, and neither returns 426 (see the spec's description).
   operation-4xx-response:
     - '#/paths/~1healthz/get/responses'
+    - '#/paths/~1app-config/get/responses'

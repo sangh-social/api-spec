@@ -1,0 +1,57 @@
+# Breaking changes agreed for the next release. `make breaking` skips these lines.
+# Each line is the method, the path and the text oasdiff prints. Say why above each
+# group, and empty the file once the release is tagged.
+#
+# v0.2.0: nothing uses v0.1.0 yet, so these break no app.
+
+# DELETE /me is replaced by POST /me/deletion, because DELETE bodies can get dropped.
+DELETE /me API removed without deprecation
+
+# Google and Apple sign-in need a nonce, so a stolen token cannot be replayed.
+POST /auth/apple added the new required request property `nonce`
+POST /auth/google added the new required request property `nonce`
+
+# Unknown request fields are rejected instead of ignored.
+POST /auth/apple narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /auth/email/start narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /auth/email/verify narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /auth/google narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /auth/refresh narrowed 'additionalProperties' of the request body from `true` to `false`
+PATCH /me narrowed 'additionalProperties' of the request body from `true` to `false`
+PUT /me/devices/{id} narrowed 'additionalProperties' of the request body from `true` to `false`
+POST /onboarding/age narrowed 'additionalProperties' of the request body from `true` to `false`
+
+# The generated Dart client cannot send null: an empty string clears the bio, and
+# DELETE /me/photo removes the photo.
+PATCH /me the request property `bio` became not nullable
+PATCH /me the request property `photo_media_id` became not nullable
+
+# error.details is always present, and null when empty.
+POST /auth/apple the response property `error/details` became nullable for the status `400`
+POST /auth/apple the response property `error/details` became nullable for the status `401`
+POST /auth/apple the response property `error/details` became nullable for the status `403`
+POST /auth/apple the response property `error/details` became nullable for the status `429`
+POST /auth/email/start the response property `error/details` became nullable for the status `400`
+POST /auth/email/start the response property `error/details` became nullable for the status `429`
+POST /auth/email/verify the response property `error/details` became nullable for the status `400`
+POST /auth/email/verify the response property `error/details` became nullable for the status `403`
+POST /auth/email/verify the response property `error/details` became nullable for the status `429`
+POST /auth/google the response property `error/details` became nullable for the status `400`
+POST /auth/google the response property `error/details` became nullable for the status `401`
+POST /auth/google the response property `error/details` became nullable for the status `403`
+POST /auth/google the response property `error/details` became nullable for the status `429`
+POST /auth/logout the response property `error/details` became nullable for the status `401`
+POST /auth/refresh the response property `error/details` became nullable for the status `401`
+POST /auth/refresh the response property `error/details` became nullable for the status `429`
+GET /handles/{handle}/available the response property `error/details` became nullable for the status `401`
+GET /handles/{handle}/available the response property `error/details` became nullable for the status `429`
+GET /me the response property `error/details` became nullable for the status `401`
+PATCH /me the response property `error/details` became nullable for the status `400`
+PATCH /me the response property `error/details` became nullable for the status `401`
+PATCH /me the response property `error/details` became nullable for the status `409`
+PATCH /me the response property `error/details` became nullable for the status `422`
+DELETE /me/devices/{id} the response property `error/details` became nullable for the status `401`
+PUT /me/devices/{id} the response property `error/details` became nullable for the status `400`
+PUT /me/devices/{id} the response property `error/details` became nullable for the status `401`
+POST /onboarding/age the response property `error/details` became nullable for the status `401`
+POST /onboarding/age the response property `error/details` became nullable for the status `422`
